@@ -1,0 +1,7 @@
+# Requirements for the OI Momentum Scanner
+
+kiteconnect
+pandas
+requests
+schedule
+numpy
