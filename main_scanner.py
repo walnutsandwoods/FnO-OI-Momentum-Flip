@@ -156,12 +156,33 @@ def main():
     logger.info("🚀 Starting OI Momentum Scanner 🚀")
 
     if config.api_key == "YOUR_API_KEY" or config.access_token == "YOUR_ACCESS_TOKEN":
-        logger.error("Kite API credentials are not configured in config.py. Please update them.")
+        error_message = """
+        ================================================================================
+        ERROR: Kite API credentials are not configured in config.py.
+
+        Please do the following:
+        1.  Open the 'config.py' file.
+        2.  Replace "YOUR_API_KEY" with your actual Zerodha Kite Connect API key.
+        3.  Replace "YOUR_ACCESS_TOKEN" with a valid, freshly generated access token.
+
+        NOTE: The access token must be generated daily after you log in to Kite.
+        You can find more information on how to generate it here:
+        https://kite.trade/docs/connect/v3/user/
+        ================================================================================
+        """
+        logger.error(error_message)
         sys.exit(1)
 
     try:
         database_handler.initialize_db()
         fetcher = KiteDataFetcher(api_key=config.api_key, access_token=config.access_token)
+
+        # --- Test API Connection ---
+        logger.info("Testing Kite API connection...")
+        if not fetcher.test_connection():
+            logger.error("Could not connect to Kite API. Please check your API key and access token.")
+            sys.exit(1)
+
     except Exception as e:
         logger.error(f"Failed to initialize critical components (DB or Kite). Exiting. Error: {e}")
         sys.exit(1)

@@ -41,6 +41,24 @@ class KiteDataFetcher:
             raise
         self._fetch_and_cache_instruments()
 
+    def test_connection(self) -> bool:
+        """
+        Tests the API connection by fetching the user's profile.
+
+        Returns:
+            bool: True if the connection is successful, False otherwise.
+        """
+        try:
+            profile = self.kite.profile()
+            logger.info(f"Kite API connection test successful. Welcome, {profile['user_name']}!")
+            return True
+        except KiteException as e:
+            logger.error(f"Kite API connection test failed: {e.data['message']}", exc_info=True)
+            return False
+        except Exception as e:
+            logger.error(f"An unexpected error occurred during connection test: {e}", exc_info=True)
+            return False
+
     def _fetch_and_cache_instruments(self):
         """Fetches and caches all NFO and NSE instruments."""
         try:
@@ -220,46 +238,65 @@ class KiteDataFetcher:
             fno_symbols = sorted(self.nfo_instruments[self.nfo_instruments['segment'] == 'NFO-OPT']['name'].unique())
             logger.info(f"Found {len(fno_symbols)} unique F&O stock symbols.")
 
-            # 2. Get LTP for all underlying equity stocks
+            # 2. Get LTP for all underlying equity stocks in a single call
             equity_instruments = [f"NSE:{symbol}" for symbol in fno_symbols]
-            ltp_data = self.kite.ltp(equity_instruments)
+            try:
+                ltp_data = self.kite.ltp(equity_instruments)
+            except KiteException as e:
+                logger.error(f"Could not fetch LTP for all equity instruments in pre-scan: {e.data['message']}", exc_info=True)
+                return [] # Critical error, cannot proceed
 
             # 3. Find ATM strike and corresponding option tokens for each stock
             atm_option_tokens = []
             stock_atm_info = {} # To store strike info for later processing
 
             for symbol in fno_symbols:
-                instrument_name = f"NSE:{symbol}"
-                if instrument_name not in ltp_data or 'last_price' not in ltp_data[instrument_name]:
-                    continue
+                try:
+                    instrument_name = f"NSE:{symbol}"
+                    if instrument_name not in ltp_data or 'last_price' not in ltp_data[instrument_name]:
+                        logger.warning(f"LTP not found for {symbol} in pre-scan bulk fetch. Skipping.")
+                        continue
 
-                ltp = ltp_data[instrument_name]['last_price']
+                    ltp = ltp_data[instrument_name]['last_price']
 
-                stock_options = self.nfo_instruments[self.nfo_instruments['name'] == symbol].copy()
-                stock_options['expiry_date'] = pd.to_datetime(stock_options['expiry']).dt.date
-                future_expiries = sorted([d for d in stock_options['expiry_date'].unique() if d >= date.today()])
-                if not future_expiries:
-                    continue
-                nearest_expiry = future_expiries[0]
+                    stock_options = self.nfo_instruments[self.nfo_instruments['name'] == symbol].copy()
+                    stock_options['expiry_date'] = pd.to_datetime(stock_options['expiry']).dt.date
+                    future_expiries = sorted([d for d in stock_options['expiry_date'].unique() if d >= date.today()])
+                    if not future_expiries:
+                        logger.warning(f"No future expiries found for {symbol}. Skipping.")
+                        continue
+                    nearest_expiry = future_expiries[0]
 
-                target_options = stock_options[stock_options['expiry_date'] == nearest_expiry]
-                strikes = sorted(target_options['strike'].unique())
-                if len(strikes) < 2:
-                    continue
+                    target_options = stock_options[stock_options['expiry_date'] == nearest_expiry]
+                    strikes = sorted(target_options['strike'].unique())
+                    if len(strikes) < 2:
+                        logger.warning(f"Not enough strikes to determine interval for {symbol}. Skipping.")
+                        continue
 
-                strike_diff = strikes[1] - strikes[0]
-                atm_strike = int(round(ltp / strike_diff) * strike_diff)
-                atm_strike = min(strikes, key=lambda x: abs(x - atm_strike))
+                    strike_diff = strikes[1] - strikes[0]
+                    atm_strike = int(round(ltp / strike_diff) * strike_diff)
+                    atm_strike = min(strikes, key=lambda x: abs(x - atm_strike))
 
-                ce_token = target_options[(target_options['strike'] == atm_strike) & (target_options['instrument_type'] == 'CE')]['instrument_token'].iloc[0]
-                pe_token = target_options[(target_options['strike'] == atm_strike) & (target_options['instrument_type'] == 'PE')]['instrument_token'].iloc[0]
+                    ce_token = target_options[(target_options['strike'] == atm_strike) & (target_options['instrument_type'] == 'CE')]['instrument_token'].iloc[0]
+                    pe_token = target_options[(target_options['strike'] == atm_strike) & (target_options['instrument_type'] == 'PE')]['instrument_token'].iloc[0]
 
-                atm_option_tokens.extend([int(ce_token), int(pe_token)])
-                stock_atm_info[symbol] = {'ce_token': int(ce_token), 'pe_token': int(pe_token)}
+                    atm_option_tokens.extend([int(ce_token), int(pe_token)])
+                    stock_atm_info[symbol] = {'ce_token': int(ce_token), 'pe_token': int(pe_token)}
+                except Exception as e:
+                    logger.error(f"Error processing symbol {symbol} in pre-scan loop: {e}", exc_info=True)
+                    continue # Move to the next symbol
 
             # 4. Fetch quotes for all ATM option tokens in one call
+            if not atm_option_tokens:
+                logger.error("No ATM option tokens could be gathered for pre-scan.")
+                return []
+
             logger.info(f"Fetching quotes for {len(atm_option_tokens)} ATM option instruments...")
-            quote_data = self.kite.quote(atm_option_tokens)
+            try:
+                quote_data = self.kite.quote(atm_option_tokens)
+            except KiteException as e:
+                logger.error(f"Could not fetch bulk quotes for ATM options in pre-scan: {e.data['message']}", exc_info=True)
+                return [] # Critical error
 
             # 5. Calculate total OI for each stock and rank them
             stock_liquidity = {}
@@ -271,6 +308,12 @@ class KiteDataFetcher:
                     total_oi = ce_quote['oi'] + pe_quote['oi']
                     if total_oi > 0: # Only consider stocks with some OI
                         stock_liquidity[symbol] = total_oi
+                else:
+                    logger.warning(f"Could not find quote for one or both ATM strikes for {symbol} in bulk response.")
+
+            if not stock_liquidity:
+                logger.error("Could not calculate liquidity for any stock.")
+                return []
 
             # Sort stocks by liquidity (total OI) in descending order
             sorted_stocks = sorted(stock_liquidity.items(), key=lambda item: item[1], reverse=True)
@@ -280,11 +323,8 @@ class KiteDataFetcher:
             logger.info(f"Pre-scan complete. Top {len(top_stocks)} liquid stocks: {top_stocks}")
             return top_stocks
 
-        except KiteException as e:
-            logger.error(f"A Kite API error occurred during pre-scan: {e}", exc_info=True)
-            return []
         except Exception as e:
-            logger.error(f"An unexpected error occurred during pre-scan: {e}", exc_info=True)
+            logger.error(f"An unexpected critical error occurred during pre-scan: {e}", exc_info=True)
             return []
 
 

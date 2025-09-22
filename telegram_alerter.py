@@ -28,12 +28,24 @@ def send_alert(message: str):
     bot_token = config.bot_token
     chat_id = config.chat_id
 
-    if not bot_token or bot_token == "YOUR_TELEGRAM_BOT_TOKEN":
-        logging.warning("Telegram bot_token is not configured. Skipping alert.")
-        return False
+    if not bot_token or bot_token == "YOUR_TELEGRAM_BOT_TOKEN" or not chat_id or chat_id == "YOUR_TELEGRAM_CHAT_ID":
+        warning_message = """
+        ================================================================================
+        WARNING: Telegram credentials are not configured in config.py.
 
-    if not chat_id or chat_id == "YOUR_TELEGRAM_CHAT_ID":
-        logging.warning("Telegram chat_id is not configured. Skipping alert.")
+        Alerts will not be sent. To enable Telegram alerts, please do the following:
+        1.  Open the 'config.py' file.
+        2.  Replace "YOUR_TELEGRAM_BOT_TOKEN" with your bot's token.
+        3.  Replace "YOUR_TELEGRAM_CHAT_ID" with the target chat ID.
+
+        You can get a bot token by talking to @BotFather on Telegram.
+        You can get your chat ID by talking to @userinfobot.
+        ================================================================================
+        """
+        # Log this warning only once to avoid spamming the logs.
+        # A simple way to do this is to use a global flag or check logger handlers.
+        # For now, we will log it every time it's detected.
+        logging.warning(warning_message)
         return False
 
     api_url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
