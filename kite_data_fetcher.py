@@ -37,7 +37,7 @@ class KiteDataFetcher:
             self.kite.set_access_token(access_token)
             logger.info("Kite Connect session initialized successfully.")
         except KiteException as e:
-            logger.error(f"Kite API Error on initialization: {e.data['message']}", exc_info=True)
+            logger.error(f"Kite API Error on initialization: {e}", exc_info=True)
             raise
         self._fetch_and_cache_instruments()
 
@@ -53,7 +53,7 @@ class KiteDataFetcher:
             logger.info(f"Kite API connection test successful. Welcome, {profile['user_name']}!")
             return True
         except KiteException as e:
-            logger.error(f"Kite API connection test failed: {e.data['message']}", exc_info=True)
+            logger.error(f"Kite API connection test failed: {e}", exc_info=True)
             return False
         except Exception as e:
             logger.error(f"An unexpected error occurred during connection test: {e}", exc_info=True)
@@ -67,7 +67,7 @@ class KiteDataFetcher:
             self.nfo_instruments = self.instrument_cache['ALL'][self.instrument_cache['ALL']['exchange'] == 'NFO']
             logger.info(f"Successfully fetched and cached {len(self.instrument_cache['ALL'])} instruments.")
         except KiteException as e:
-            logger.error(f"Could not fetch instruments: {e.data['message']}", exc_info=True)
+            logger.error(f"Could not fetch instruments: {e}", exc_info=True)
             self.nfo_instruments = pd.DataFrame() # Ensure it's not None
 
     def get_instrument_token(self, symbol: str, exchange: str = 'NSE') -> int:
@@ -106,7 +106,7 @@ class KiteDataFetcher:
             logger.info(f"LTP for {stock_symbol} is {ltp}.")
             return ltp
         except KiteException as e:
-            logger.error(f"Could not fetch LTP for {stock_symbol}: {e.data['message']}", exc_info=True)
+            logger.error(f"Could not fetch LTP for {stock_symbol}: {e}", exc_info=True)
             return None
 
     def fetch_option_chain(self, stock_symbol: str) -> tuple[int, pd.DataFrame]:
@@ -175,7 +175,7 @@ class KiteDataFetcher:
         try:
             quotes = self.kite.quote(tokens_to_fetch)
         except KiteException as e:
-            logger.error(f"Could not fetch quotes for option chain: {e.data['message']}", exc_info=True)
+            logger.error(f"Could not fetch quotes for option chain: {e}", exc_info=True)
             return None, None
 
         # 7. Structure the data into a DataFrame
@@ -243,7 +243,7 @@ class KiteDataFetcher:
             try:
                 ltp_data = self.kite.ltp(equity_instruments)
             except KiteException as e:
-                logger.error(f"Could not fetch LTP for all equity instruments in pre-scan: {e.data['message']}", exc_info=True)
+                logger.error(f"Could not fetch LTP for all equity instruments in pre-scan: {e}", exc_info=True)
                 return [] # Critical error, cannot proceed
 
             # 3. Find ATM strike and corresponding option tokens for each stock
@@ -295,7 +295,7 @@ class KiteDataFetcher:
             try:
                 quote_data = self.kite.quote(atm_option_tokens)
             except KiteException as e:
-                logger.error(f"Could not fetch bulk quotes for ATM options in pre-scan: {e.data['message']}", exc_info=True)
+                logger.error(f"Could not fetch bulk quotes for ATM options in pre-scan: {e}", exc_info=True)
                 return [] # Critical error
 
             # 5. Calculate total OI for each stock and rank them
