@@ -24,40 +24,34 @@ class KiteDataFetcher:
 
     def __init__(self, api_key: str, access_token: str):
         """
-        Initializes the KiteDataFetcher.
+        Initializes the KiteDataFetcher and validates the session.
 
         Args:
             api_key (str): The Kite Connect API key.
             access_token (str): The Kite Connect access token for the session.
+
+        Raises:
+            KiteException: If the access token is invalid or session fails.
         """
         self.kite = KiteConnect(api_key=api_key)
         self.nfo_instruments = None
         self.instrument_cache = {}
+
         try:
+            # Set access token locally
             self.kite.set_access_token(access_token)
-            logger.info("Kite Connect session initialized successfully.")
-        except KiteException as e:
-            logger.error(f"Kite API Error on initialization: {e}", exc_info=True)
-            raise
-        self._fetch_and_cache_instruments()
 
-    def test_connection(self) -> bool:
-        """
-        Tests the API connection by fetching the user's profile.
-
-        Returns:
-            bool: True if the connection is successful, False otherwise.
-        """
-        try:
+            # Immediately validate the token by fetching the profile
             profile = self.kite.profile()
-            logger.info(f"Kite API connection test successful. Welcome, {profile['user_name']}!")
-            return True
+            logger.info(f"Kite Connect session successfully validated for user {profile.get('user_name', 'Unknown')}.")
+
         except KiteException as e:
-            logger.error(f"Kite API connection test failed: {e}", exc_info=True)
-            return False
-        except Exception as e:
-            logger.error(f"An unexpected error occurred during connection test: {e}", exc_info=True)
-            return False
+            logger.error(f"Kite API Error on initialization/validation: {e}")
+            # Re-raise the exception to stop the application startup
+            raise
+
+        # If validation is successful, then fetch instruments
+        self._fetch_and_cache_instruments()
 
     def _fetch_and_cache_instruments(self):
         """Fetches and caches all NFO and NSE instruments."""

@@ -177,11 +177,6 @@ def main():
         database_handler.initialize_db()
         fetcher = KiteDataFetcher(api_key=config.api_key, access_token=config.access_token)
 
-        # --- Test API Connection ---
-        logger.info("Testing Kite API connection...")
-        if not fetcher.test_connection():
-            logger.error("Could not connect to Kite API. Please check your API key and access token.")
-            sys.exit(1)
 
     except Exception as e:
         logger.error(f"Failed to initialize critical components (DB or Kite). Exiting. Error: {e}")
