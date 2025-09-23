@@ -156,28 +156,12 @@ def main():
     logger.info("🚀 Starting OI Momentum Scanner 🚀")
 
     if config.api_key == "YOUR_API_KEY" or config.access_token == "YOUR_ACCESS_TOKEN":
-        error_message = """
-        ================================================================================
-        ERROR: Kite API credentials are not configured in config.py.
-
-        Please do the following:
-        1.  Open the 'config.py' file.
-        2.  Replace "YOUR_API_KEY" with your actual Zerodha Kite Connect API key.
-        3.  Replace "YOUR_ACCESS_TOKEN" with a valid, freshly generated access token.
-
-        NOTE: The access token must be generated daily after you log in to Kite.
-        You can find more information on how to generate it here:
-        https://kite.trade/docs/connect/v3/user/
-        ================================================================================
-        """
-        logger.error(error_message)
+        logger.error("Kite API credentials are not configured in config.py. Please update them.")
         sys.exit(1)
 
     try:
         database_handler.initialize_db()
         fetcher = KiteDataFetcher(api_key=config.api_key, access_token=config.access_token)
-
-
     except Exception as e:
         logger.error(f"Failed to initialize critical components (DB or Kite). Exiting. Error: {e}")
         sys.exit(1)
@@ -201,13 +185,15 @@ def main():
         logger.info(f"Pre-scan complete. Monitoring the following {len(daily_scan_list)} stocks today: {daily_scan_list}")
 
     # --- Scheduler Setup ---
-    # Run the first scan immediately if within market hours, then schedule every 20 minutes.
-    if is_market_hours():
-        logger.info("Market is open. Performing initial scan before scheduling.")
-        scan_stocks(fetcher=fetcher)
+    scan_times = [
+        "09:30", "10:00", "10:30", "11:00", "11:30", "12:00",
+        "12:30", "13:00", "13:30", "14:00", "14:30", "15:00", "15:30"
+    ]
 
-    schedule.every(20).minutes.do(scan_stocks, fetcher=fetcher)
-    logger.info("Scheduler setup: Main analysis job is scheduled to run every 20 minutes.")
+    for scan_time in scan_times:
+        schedule.every().day.at(scan_time).do(scan_stocks, fetcher=fetcher)
+
+    logger.info(f"Scheduler setup: Main analysis jobs are scheduled at {', '.join(scan_times)}.")
 
     # --- Main Loop ---
     logger.info("Entering main loop. Waiting for scheduled jobs...")
